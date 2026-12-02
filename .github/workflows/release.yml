@@ -34,11 +34,16 @@ jobs:
         shell: bash
         env:
           EXT: ${{ matrix.ext }}
-        run: go build -buildmode=c-shared -ldflags "-X main.version=${GITHUB_REF_NAME#v}" -o "out/codex-timezone.${EXT}" .
+        run: |
+          go build -buildmode=c-shared -ldflags "-X main.version=${GITHUB_REF_NAME#v}" -o "out/codex-timezone.${EXT}" .
+          cp LICENSE NOTICE out/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: codex-timezone-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: out/codex-timezone.${{ matrix.ext }}
+          path: |
+            out/codex-timezone.${{ matrix.ext }}
+            out/LICENSE
+            out/NOTICE
           if-no-files-found: error
 
   release:
@@ -61,7 +66,7 @@ jobs:
           cd dist
           for dir in codex-timezone-*; do
             platform="${dir#codex-timezone-}"
-            (cd "$dir" && zip -q "../codex-timezone_${version}_${platform%-*}_${platform#*-}.zip" codex-timezone.*)
+            (cd "$dir" && zip -q "../codex-timezone_${version}_${platform%-*}_${platform#*-}.zip" codex-timezone.* LICENSE NOTICE)
           done
           sha256sum codex-timezone_*.zip > checksums.txt
           gh release create "$GITHUB_REF_NAME" codex-timezone_*.zip checksums.txt \

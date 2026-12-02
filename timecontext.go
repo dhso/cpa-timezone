@@ -22,7 +22,7 @@ type child struct {
 	start, end int
 }
 
-// blockChildren returns the direct children of text, which must be exactly one well-formed <tag>…</tag> block.
+// blockChildren returns unnamespaced direct children of exactly one well-formed <tag>…</tag> block.
 // Surrounding text, a second root, bad XML, another tag name or another tag case all fail, so quoted examples stay untouched.
 func blockChildren(text, tag string) ([]child, bool) {
 	trimmed := strings.TrimSpace(text)
@@ -57,7 +57,7 @@ func blockChildren(text, tag string) ([]child, bool) {
 			depth++
 		case xml.EndElement:
 			depth--
-			if depth == 1 {
+			if depth == 1 && t.Name.Space == "" {
 				kids = append(kids, child{t.Name.Local, start, int(dec.InputOffset())})
 			}
 		}
@@ -104,7 +104,7 @@ func alignTimeContexts(body []byte, root gjson.Result, c tzContext) (out []byte,
 		}
 		kinds := item.Get("internal_chat_message_metadata_passthrough.content_item_kinds")
 		for j, part := range content.Array() {
-			if kinds.IsArray() && kinds.Get(strconv.Itoa(j)).String() != tc.kind {
+			if kinds.Exists() && (!kinds.IsArray() || kinds.Get(strconv.Itoa(j)).String() != tc.kind) {
 				continue
 			}
 			if part.Get("type").String() != "input_text" || part.Get("text").Type != gjson.String {

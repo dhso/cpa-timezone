@@ -23,6 +23,7 @@ CPA 插件。在请求发往 Codex 上游之前，把请求里模型可见的日
 `plugins.configs.codex-timezone.timezone`，IANA 名。
 
 - 选择器 = `ConfigFields` 的 `enum` 字段，`EnumValues` 取 `zones.go` 的精选列表，管理中心渲染成下拉。
+- 配置键和 IANA 枚举值保持不变；4 个字段的说明和配置错误均采用“中文 / English”，包含用途、示例、留空行为和输入限制。SDK 不提供本地化标签字段，双语内容放在 `Description` 中。
 - 列表之外的合法 IANA 名可直接写 YAML，插件接受任意能被 `time.LoadLocation` 解析的名字。
 - 留空 = 不改写（插件仍注册）。
 - 名字先过 `[A-Za-z0-9_+/-]{1,80}`，因为它会写进 prompt；`Local` 被拒绝，否则会解析成宿主所在时区。
@@ -40,8 +41,8 @@ CPA 插件。在请求发往 Codex 上游之前，把请求里模型可见的日
 1. **识别到时间上下文块**：只就地改块的直接子元素 `<timezone>`、`<current_date>`，块内其他元素和文字保留，缺的字段不追加，不注入任何文本。自闭合 `<timezone/>` 会展开成完整元素。识别条件（`timecontext.go`）：
    - 角色绑定块：`user` 认 `<environment_context>`；`developer` 认 `<codex_apps_client_time_context>`。Desktop 把客户端本地时区放在独立的 developer 消息里，只改 user 消息模型会同时看到两份时区。
    - `content` 是数组，片段 `type` 为 `input_text` 且 `text` 是字符串。
-   - 整段文本去首尾空白后恰好是一个 `<tag>…</tag>`，能被 XML 解析，根元素名一致（区分大小写）。前后夹带文字、非法 XML、同一字符串里多个块、嵌套在其他元素里的字段都不改。多个块分散在不同片段或消息里则各自识别。
-   - 消息带 `internal_chat_message_metadata_passthrough.content_item_kinds` 时它说了算：同下标的值必须等于该块的类别（`environments.environment_context` 或 `additional_content.codex_apps_client_time_context`）。显式标成 `user.text`、空数组、未知类别都不改。没带则只按角色和整块形态识别（自定义 Provider 会去掉这个标注）。
+   - 整段文本去首尾空白后恰好是一个 `<tag>…</tag>`，能被 XML 解析，根元素名一致（区分大小写）。前后夹带文字、非法 XML、同一字符串里多个块、嵌套在其他元素里或带命名空间的字段都不改。多个块分散在不同片段或消息里则各自识别。
+   - 消息带 `internal_chat_message_metadata_passthrough.content_item_kinds` 时它说了算：必须是数组，同下标的值必须等于该块的类别（`environments.environment_context` 或 `additional_content.codex_apps_client_time_context`）。显式标成 `user.text`、空数组、未知类别或类型错误（含 `null`）都不改。没带则只按角色和整块形态识别（自定义 Provider 会去掉这个标注）。
 2. **没识别到任何块**（含上述各种不改的情形）：按形态注入带 `[CODEX_TIMEZONE_V1]` 标记的上下文。
 
    | 形态 | 动作 |
@@ -58,13 +59,14 @@ CPA 插件。在请求发往 Codex 上游之前，把请求里模型可见的日
 
 ## 已知限制
 
+- 已有 `[CODEX_TIMEZONE_V1]` 标记仅用于避免重复注入，不刷新其日期或时区。复用含旧标记的请求跨天或切换配置时区后，若没有可识别的时间上下文块，仍可能保留旧提示；这是保留的兼容行为。
 - 模型是否采信注入文本是行为假设，没有实测数据。
 - 块的字段集、`content_item_kinds` 的取值只依据原版和 codex-proxy-rs 的测试夹具，以及用户贴出的片段，未用真实 Codex 客户端抓包验证。
 - 只扫描 `input`。块若出现在 `instructions`、`system`、`messages` 里，不会被改写，而是按"没识别到"注入标记文本，模型可能同时看到旧时区和新时区。
 - `web_search` 的 `user_location` 是否被宿主原样转发、上游是否采信，没验证；`country`、`region` 只能手填。
 - 管理中心对 50 项 enum 的渲染效果未验证（沙箱里关了面板，只验证了 `GET /plugins` 返回 `config_fields`）。
 - `instructions` 注入依赖宿主 Codex 执行器保留非空 `instructions`；已读源码确认非 SIWC 路径只会补空串，SIWC 路径只删空串。
-- 被改写的字符串经 `sjson` 重新编码，其中的 `<`、`>`、`&` 会变成 `<` 等转义。JSON 语义不变，只有被改写字符串的字节会变，其余字段字节不变。
+- 被改写的字符串经 `sjson` 重新编码，其中的 `<`、`>`、`&` 可能变成 `\u003c` 等 JSON 转义。JSON 语义不变，只有被改写字符串的字节会变，其余字段字节不变。
 - 性能（本机 arm64 实测）：4MB 请求体约 28 到 46 ms。若几百条消息都带环境块，耗时随改写次数平方增长（200 条、4MB 约 258 ms、1.6 GB 分配），因为 `sjson` 每改一处都复制整个 body。真实 Codex 通常只有少量环境块，暂不处理；需要时改成按 gjson 偏移一次性拼接。
 
 ## 构建与发布
@@ -72,6 +74,6 @@ CPA 插件。在请求发往 Codex 上游之前，把请求里模型可见的日
 - 本机：`make build` 产出 `bin/codex-timezone.<so|dylib|dll>`；`make check` = vet + test。
 - 版本：`main.version` 默认 `0.1.0`，发布时由 `-ldflags "-X main.version=<tag 去 v>"` 覆盖。宿主要求版本以数字开头且不带 `v`。
 - CI：`.github/workflows/ci.yml` 跑 `make check` + `make build`。
-- 发布：`release.yml` 在 `v*` tag 上于各原生 runner 构建（cgo 不便交叉编译），打包为 `codex-timezone_<version>_<goos>_<goarch>.zip`（库在 zip 根）并生成 `checksums.txt`，用 `gh release create` 发布。Action 均固定到提交 SHA。
+- 发布：`release.yml` 在 `v*` tag 上于各原生 runner 构建（cgo 不便交叉编译），打包为 `codex-timezone_<version>_<goos>_<goarch>.zip`（动态库、`LICENSE` 和 `NOTICE` 均在 zip 根）并生成 `checksums.txt`，用 `gh release create` 发布。Action 均固定到提交 SHA。
 - 商店安装：根目录 `registry.json`（`schema_version: 1`，`github-release` 类型）是第三方商店源，用户在 `plugins.store-sources` 配置其 raw URL。宿主据 `repository` 取最新 Release，版本取自 tag，所以 registry 不写 `version`，发版无需改它。宿主要求 zip 名为 `<id>_<version>_<goos>_<goarch>.zip`、库文件名为 `<id>.<ext>` 且在 zip 根、Release 里有 `checksums.txt`（读 v8.0.35 `internal/pluginstore` 确认），`release.yml` 已按此打包。`registry.json` 的 `id` 必须等于 `pluginID`，`TestRegistryMatchesPlugin` 守护这一点。收录进官方商店需向 `router-for-me/CLIProxyAPI-Plugins-Store` 提交同样的条目，未做。
 - SDK 依赖固定 `CLIProxyAPI/v8 v8.0.35`。官方示例 `go.mod` 仍写 `/v7`，但源码 import 与根模块都是 `/v8`，以后者为准。

@@ -37,9 +37,11 @@ plugins:
 
 在管理中心的插件配置里，`timezone` 是一个下拉，包含约 50 个常用 IANA 时区。列表里没有的合法 IANA 名（如 `Asia/Kathmandu`）可以直接写进 YAML。留空则不改写。
 
-`country`（两位国家码，如 `JP`）、`region`、`city` 是可选项，只写进 `web_search` 的 `user_location`。时区推不出国家和地区，所以不会替你猜；`city` 留空取时区名最后一段。
+配置界面的字段说明和配置错误均提供中文 / English 提示。`Local` 不受支持，请填写明确的 IANA 时区名。
 
-填错的名字会让宿主把插件标为未注册，直到保存一个合法值，详见 [docs/design.md](docs/design.md)。
+`country`（两位国家码，如 `JP`，自动转大写）、`region`、`city` 是可选项，只写进 `web_search` 的 `user_location`。时区推不出国家和地区，所以不会替你猜；`city` 留空取时区名最后一段（下划线转空格）。`region`、`city` 最多 80 个字符，仅支持文字、数字、空格和 `. , ' ( ) -`。
+
+非法配置会让宿主把插件标为未注册，直到保存合法配置，详见 [docs/design.md](docs/design.md)。
 
 ## 行为
 

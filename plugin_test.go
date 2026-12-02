@@ -83,6 +83,39 @@ func TestConfigureValidation(t *testing.T) {
 	}
 }
 
+func TestConfigureErrorsAreBilingual(t *testing.T) {
+	t.Cleanup(func() { current.Store(nil) })
+	if err := configure(lifecycle(t, "timezone: Europe/Paris")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, yaml, chinese, english string
+	}{
+		{"yaml syntax", "timezone: [", "无法解析 YAML 配置", "invalid YAML configuration"},
+		{"yaml type", "timezone: [UTC]", "无法解析 YAML 配置", "invalid YAML configuration"},
+		{"unknown zone", "timezone: Mars/Base", "时区 timezone", "invalid timezone"},
+		{"host zone", "timezone: Local", "时区 timezone", "invalid timezone"},
+		{"country", "timezone: UTC\ncountry: JPN", "国家码 country", "invalid country"},
+		{"region", "timezone: UTC\nregion: <x>", "位置字段 region", "invalid location field"},
+		{"city", "timezone: UTC\ncity: <x>", "位置字段 city", "invalid location field"},
+		{"envelope", "", "无法解析插件配置请求", "invalid plugin configuration request"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := lifecycle(t, tc.yaml)
+			if tc.name == "envelope" {
+				raw = []byte(`{"config_yaml":`)
+			}
+			err := configure(raw)
+			if err == nil || !strings.Contains(err.Error(), tc.chinese) || !strings.Contains(err.Error(), tc.english) {
+				t.Fatalf("expected a bilingual configuration error, got %v", err)
+			}
+			if z := current.Load(); z == nil || z.name != "Europe/Paris" {
+				t.Fatalf("rejected config must keep the previous zone, got %+v", z)
+			}
+		})
+	}
+}
+
 func TestConfigureSearchLocation(t *testing.T) {
 	t.Cleanup(func() { current.Store(nil) })
 	if err := configure(lifecycle(t, "timezone: Asia/Tokyo\ncountry: jp\nregion: Tokyo\ncity: Shibuya\n")); err != nil {
@@ -128,6 +161,16 @@ func TestRegisterDeclaresNormalizerAndTimezoneField(t *testing.T) {
 	field := res.Get("metadata.ConfigFields.0")
 	if field.Get("Name").String() != "timezone" || field.Get("Type").String() != "enum" || !field.Get("EnumValues").IsArray() {
 		t.Fatalf("unexpected config field: %s", field.Raw)
+	}
+	fields := res.Get("metadata.ConfigFields").Array()
+	if len(fields) != 4 {
+		t.Fatalf("expected all four config fields, got %d", len(fields))
+	}
+	for i, label := range []string{"时区", "国家码", "地区/州", "城市"} {
+		zh, en, ok := strings.Cut(fields[i].Get("Description").String(), " / ")
+		if !ok || !strings.Contains(zh, label) || strings.TrimSpace(en) == "" {
+			t.Errorf("missing bilingual description for %s: %s", fields[i].Get("Name"), fields[i].Raw)
+		}
 	}
 	for _, z := range curatedZones {
 		if _, err := time.LoadLocation(z); err != nil {
